@@ -34,6 +34,7 @@ from app.parsing.serial import (
     allowed_errors,
     fuzzy_substring_distance,
     normalize_serial_charset,
+    serial_shape,
     weighted_edit_distance,
 )
 from app.schemas.analyze import CatalogCandidate, MatchStatus, SerialMatch
@@ -208,6 +209,11 @@ class CylinderCatalog:
         return not self._entries
 
     @property
+    def shapes(self) -> frozenset[str]:
+        """Formas de los seriales del inventario ("DDADDDDDD", "ADDDDDDD"...)."""
+        return frozenset(serial_shape(serial) for serial in self._entries)
+
+    @property
     def pattern(self) -> SerialPattern:
         """Patrón de serial derivado de los datos, no escrito a mano."""
         return self._pattern
@@ -266,7 +272,7 @@ class CylinderCatalog:
                 if cleaned in serial
                 # Un serial corto ("804") aparece por azar dentro de cualquier
                 # número largo: no cuenta como contenido.
-                or (serial in cleaned and len(serial) >= MIN_FRAGMENT_LENGTH)
+                or (serial in cleaned and len(serial) >= MIN_RELIABLE_SERIAL_LENGTH)
             ]
             if len(containing) == 1:
                 serial = containing[0]
@@ -367,9 +373,9 @@ class CylinderCatalog:
         leído, tolerando los errores que `allowed_errors` admite para su
         longitud.
 
-        Los seriales cortos (menos de 6 caracteres) sólo cuentan si aparecen
-        como un número completo y exacto: "804" está, por azar, dentro de
-        muchas lecturas.
+        Los seriales cortos (menos de MIN_RELIABLE_SERIAL_LENGTH caracteres)
+        sólo cuentan si aparecen como un número completo y exacto: "804" o
+        "004021" están, por azar, dentro de muchas otras marcas.
         """
         raw_texts = [t for t in texts if t]
         normalized = {normalize_serial_charset(t) for t in raw_texts}
@@ -387,7 +393,7 @@ class CylinderCatalog:
         scored: list[tuple[float, str]] = []
         for serial in self._entries:
             budget = allowed_errors(serial)
-            if len(serial) < MIN_FRAGMENT_LENGTH:
+            if len(serial) < MIN_RELIABLE_SERIAL_LENGTH:
                 distance = 0.0 if serial in tokens else math.inf
             else:
                 distance = min(

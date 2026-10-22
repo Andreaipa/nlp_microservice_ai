@@ -2,39 +2,39 @@
   "imagenes_evaluadas": 90,
   "resultados": {
     "derivado_correcto": 28,
-    "derivado_sin_lectura": 38,
-    "derivado_incorrecto": 24
+    "derivado_sin_lectura": 48,
+    "derivado_incorrecto": 14
   },
   "tasa_acierto_automatico": 0.0,
   "tasa_acierto_total": 0.3111111111111111,
   "tasa_error_silencioso": 0.0,
   "tasa_confirmacion_manual": 1.0,
-  "cer_medio": 0.25400641025641024,
+  "cer_medio": 0.10615079365079365,
   "latencia_ms": {
-    "media": 1054.4,
-    "mediana": 857.1,
-    "p95": 1681.5
+    "media": 1241.3,
+    "mediana": 1015.8,
+    "p95": 2044.7
   },
   "por_condicion": {
     "1.Frontal": {
       "derivado_correcto": 4,
-      "derivado_sin_lectura": 6,
-      "derivado_incorrecto": 5
+      "derivado_sin_lectura": 8,
+      "derivado_incorrecto": 3
     },
     "2.Diagonal": {
       "derivado_correcto": 4,
-      "derivado_sin_lectura": 7,
-      "derivado_incorrecto": 4
+      "derivado_sin_lectura": 9,
+      "derivado_incorrecto": 2
     },
     "3.Cerca": {
       "derivado_correcto": 9,
-      "derivado_sin_lectura": 2,
-      "derivado_incorrecto": 4
+      "derivado_sin_lectura": 3,
+      "derivado_incorrecto": 3
     },
     "4.Lejos": {
       "derivado_correcto": 2,
-      "derivado_sin_lectura": 7,
-      "derivado_incorrecto": 6
+      "derivado_sin_lectura": 11,
+      "derivado_incorrecto": 2
     },
     "5.Luz normal": {
       "derivado_correcto": 4,
@@ -43,8 +43,8 @@
     },
     "6.Poca luz": {
       "derivado_correcto": 5,
-      "derivado_sin_lectura": 8,
-      "derivado_incorrecto": 2
+      "derivado_sin_lectura": 9,
+      "derivado_incorrecto": 1
     }
   },
   "errores_silenciosos": []

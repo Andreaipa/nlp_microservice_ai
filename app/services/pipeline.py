@@ -30,6 +30,7 @@ from app.parsing.serial import (
     consensus_candidates,
     fuzzy_substring_distance,
     normalize_serial_charset,
+    serial_shape,
 )
 from app.preprocessing import enhance, image_io
 from app.schemas.analyze import (
@@ -461,12 +462,10 @@ class AnalysisPipeline:
             if resolved.status is MatchStatus.MATCHED:
                 return candidate, resolved
 
-        # 3. Sin identificación. Se propone una lectura sólo si tiene forma de
-        #    serial: un fragmento como "060" o "200" confunde más de lo que
-        #    ayuda. Las alternativas del inventario se ofrecen igualmente.
-        proposal = next(
-            (c for c in candidates if len(c.text) >= MIN_UNMATCHED_PROPOSAL_LENGTH), None
-        )
+        # 3. Sin identificación: las alternativas del inventario se ofrecen
+        #    igualmente, y la lectura que se propone tiene que ser coherente
+        #    con ellas.
+        proposal = self._unmatched_proposal(candidates, match)
         if match.status is MatchStatus.AMBIGUOUS:
             review_reasons.append(ReviewReason.AMBIGUOUS_CATALOG_MATCH)
         elif proposal is not None:
@@ -478,6 +477,35 @@ class AnalysisPipeline:
         if match.status is MatchStatus.NOT_ATTEMPTED:
             match = SerialMatch(status=MatchStatus.NOT_FOUND)
         return proposal, match
+
+    def _unmatched_proposal(
+        self, candidates: list[SerialCandidate], match: SerialMatch
+    ) -> SerialCandidate | None:
+        """Lectura que se propone cuando no se identificó ningún cilindro.
+
+        En uso real, con el serial leído a medias ("21K435") el servicio
+        proponía la lectura más segura de la foto, que solía ser otra
+        etiqueta ("CQ33NM6", un código de barras de 10 cifras). Por eso:
+
+        * si hay cilindros parecidos en el inventario, se propone la lectura
+          que más se parece al primero de ellos, para que el número y las
+          alternativas cuenten lo mismo;
+        * si no los hay, sólo una lectura con la forma de algún serial del
+          inventario. Si ninguna la tiene, mejor el campo vacío.
+        """
+        plausible = [c for c in candidates if len(c.text) >= MIN_UNMATCHED_PROPOSAL_LENGTH]
+        if match.candidates:
+            reference = match.candidates[0].numero_serie
+            closest = min(
+                plausible,
+                key=lambda c: fuzzy_substring_distance(c.text, reference),
+                default=None,
+            )
+            if closest is not None and fuzzy_substring_distance(closest.text, reference) <= 1:
+                return closest
+            return None
+        shapes = self._catalog.shapes
+        return next((c for c in plausible if serial_shape(c.text) in shapes), None)
 
     @staticmethod
     def _supporting_candidate(

@@ -135,3 +135,51 @@ def test_configured_label_codes_are_ignored():
 
     settings = Settings(_env_file=None, ignored_readings="1892847, 12-34")
     assert settings.ignored_reading_set == {"1892847", "1234"}
+
+
+# -- casos del uso real con la app (registros del 15 al 21 de octubre) -------
+
+def _pipeline(settings, lines, inventory):
+    from app.api.deps import build_container
+    from app.ocr.null_engine import NullOcrEngine
+
+    container = build_container(settings)
+    container.pipeline._ocr = NullOcrEngine(lines)
+    container.pipeline._catalog = CylinderCatalog(
+        [CatalogEntry(numero_serie=s, attributes={}) for s in inventory]
+    )
+    return container.pipeline
+
+
+@pytest.mark.asyncio
+async def test_partial_serial_is_proposed_instead_of_a_label(settings, stamped_jpeg):
+    # Se leyó "21K435" (a medias) y la etiqueta "CQ33NM6" con más confianza;
+    # el servicio proponía la etiqueta.
+    lines = [OcrLine(text="CQ33NM6", confidence=0.99), OcrLine(text="21K435", confidence=0.7)]
+    # Como el inventario real, con seriales de varias longitudes (el patrón
+    # que se deduce de él fija la longitud mínima de un candidato).
+    pipeline = _pipeline(settings, lines, ["21K435139", "21K435078", "K5738060", "004021", "804"])
+    result = await pipeline.analyze(stamped_jpeg, request_id="real-1")
+    assert result.data.numero_serie.value == "21K435"
+    assert {"21K435139", "21K435078"} <= {c.numero_serie for c in result.match.candidates}
+
+
+@pytest.mark.asyncio
+async def test_barcode_is_not_proposed_when_nothing_resembles_it(settings, stamped_jpeg):
+    # "1160617300": código de barras de una etiqueta, propuesto como serial.
+    lines = [OcrLine(text="1160617300", confidence=1.0)]
+    pipeline = _pipeline(settings, lines, ["26K013022", "21K435139"])
+    result = await pipeline.analyze(stamped_jpeg, request_id="real-2")
+    assert result.data.numero_serie.value is None
+    assert result.match.status is not MatchStatus.MATCHED
+
+
+def test_six_digit_serial_needs_an_exact_whole_number():
+    # "004021" se dio por bueno en fotos de cilindros de nueve caracteres.
+    catalog = CylinderCatalog(
+        [CatalogEntry(numero_serie=s, attributes={}) for s in ["004021", "K5738184"]]
+    )
+    assert allowed_errors("004021") == 0
+    assert catalog.search(["20040217"]).status is not MatchStatus.MATCHED
+    assert catalog.search(["004O21"]).status is not MatchStatus.MATCHED
+    assert catalog.search(["004021"]).resolved_serial == "004021"

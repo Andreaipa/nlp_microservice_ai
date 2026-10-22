@@ -107,9 +107,16 @@ def allowed_errors(serial: str) -> int:
 
     Proporcional a la longitud: dos caracteres mal leídos sobre nueve dejan el
     serial reconocible; sobre tres ("300" frente a "804") lo convierten en otro
-    número. Con menos de 6 caracteres sólo vale la coincidencia exacta.
+    número. Por debajo de MIN_RELIABLE_SERIAL_LENGTH sólo vale la lectura
+    exacta: en uso real, el serial de seis cifras "004021" se dio por bueno en
+    fotos de cilindros de nueve caracteres, leyéndolo en otras marcas.
     """
-    return 0 if len(serial) < 6 else len(serial) // 4
+    return 0 if len(serial) < MIN_RELIABLE_SERIAL_LENGTH else len(serial) // 4
+
+
+def serial_shape(text: str) -> str:
+    """Forma de un serial: 'D' por dígito y 'A' por letra ("21K435" -> "DDADDD")."""
+    return "".join("D" if ch.isdigit() else "A" for ch in normalize_serial_charset(text))
 
 
 @dataclass(frozen=True)

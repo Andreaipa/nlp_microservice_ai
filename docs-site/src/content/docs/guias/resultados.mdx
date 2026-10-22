@@ -17,8 +17,8 @@ identificación correcta ........ 31.1%   (60% en tomas cercanas)
 correcto o entre las 4 opciones  40.0%
 errores silenciosos ............  0.0%
 requiere confirmación manual ... 100.0%
-CER medio del serial ...........  0.254
-latencia mediana / p95 ......... 857 ms / 1682 ms
+CER medio del serial ...........  0.106   (sobre las lecturas propuestas)
+latencia mediana / p95 ......... 1016 ms / 2045 ms   (Mac de desarrollo)
 ```
 
 ### Por condición de captura
@@ -93,10 +93,42 @@ número ONU). Con ella, ofrecer alternativas sí sirve:
 | ------------------------------------- | ----- | ------- |
 | El correcto es el propuesto           | 22%   | **31%** |
 | El correcto está entre las 4 opciones | 24%   | **40%** |
-| Propone un número equivocado          | 53%   | **27%** |
+| Propone un número equivocado          | 53%   | **16%** |
 
 Con menos propuestas equivocadas, cuando el sistema no está seguro deja el
 campo vacío y pide otra foto en lugar de sugerir un número que confunde.
+
+## En uso real
+
+La app guarda, con cada movimiento, qué número propuso la IA y cuál confirmó
+el operario. Del 15 al 21 de octubre de 2026 se registraron **84
+identificaciones por foto** con la versión actual:
+
+| Resultado                        | Casos | %       |
+| -------------------------------- | ----- | ------- |
+| La IA propuso el número correcto | 57    | **68%** |
+| El operario tuvo que corregirlo  | 22    | 26%     |
+| La IA no propuso nada            | 5     | 6%      |
+
+Es bastante más que el 31% del conjunto de test porque en uso real se
+fotografía el troquelado de cerca, que es lo que el protocolo pide. Todos los
+fallos fueron de cilindros registrados en el inventario. Por qué fallaron:
+
+| Causa                                               | Casos |
+| --------------------------------------------------- | ----- |
+| Leyó otra etiqueta (códigos de pegatina, de barras) | 10    |
+| Leyó el serial a medias ("21K435" por "21K435139")  | 7     |
+| Confundió un dígito y propuso otro cilindro         | 5     |
+| No leyó nada                                        | 5     |
+
+Después se corrigió lo que dependía de interpretar la lectura: ya no se
+propone una etiqueta (primera causa); con el serial a medias, el número
+propuesto y las alternativas coinciden, y el cilindro correcto suele estar
+entre ellas (segunda); y un serial corto como "004021" ya no se da por bueno
+dentro de otro número (parte de la tercera). El resto depende de la calidad de
+la lectura: el detector, entrenado sobre fotos del cilindro entero, casi no
+localiza el troquelado en las fotos de cerca de la app, y se lee la imagen
+completa.
 
 ## Limitaciones conocidas
 
