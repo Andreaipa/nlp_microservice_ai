@@ -3,6 +3,74 @@ title: Despliegue en AWS
 description: Publicar el servicio con una URL HTTPS para la app móvil.
 ---
 
+Hay dos formas de publicar el servicio con una URL HTTPS para la app móvil:
+
+| Opción                                    | Coste                              | Cuándo usarla                             |
+| ----------------------------------------- | ---------------------------------- | ----------------------------------------- |
+| **AWS Lambda** (`deploy/aws/lambda.sh`)   | ~US$0: sólo cobra mientras analiza | Pruebas por tiempo limitado (recomendada) |
+| ECS Express Mode (`deploy/aws/deploy.sh`) | ~US$72/mes encendido las 24 horas  | Uso continuo sin esperas de arranque      |
+
+## AWS Lambda: pruebas por tiempo limitado
+
+```bash
+SUPABASE_URL=https://<proyecto>.supabase.co SUPABASE_KEY=<clave anon> deploy/aws/lambda.sh
+```
+
+La URL y la clave pública son las mismas que usa la app
+(`src/environments/environment.ts` del repositorio de la app).
+
+```
+App móvil ──HTTPS──▶ URL de función Lambda (https://<id>.lambda-url.us-east-1.on.aws)
+                          │
+                          ▼
+                Lambda ARM64 · 3 GB (~1,7 vCPU) · imagen `lambda`
+                Lambda Web Adapter ▶ la misma aplicación FastAPI
+                          │
+                          ▼
+                Supabase · tabla `cilindros`
+
+EventBridge Scheduler ── a las 24 h ──▶ concurrencia de la función = 0 (apagada)
+```
+
+**Qué hace el script:** construye la imagen `lambda` (la de despliegue más
+[Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter), que
+ejecuta la aplicación FastAPI sin cambiar código), la sube a ECR, crea o
+actualiza la función y su URL pública, espera a que responda y programa el
+apagado.
+
+**Apagado exacto a las 24 horas.** Una tarea de EventBridge Scheduler, en
+AWS y no en el ordenador de quien despliega, pone la concurrencia de la
+función a 0 cuando se cumplen `HOURS_ALIVE` horas (24 por omisión) desde que
+el servicio empezó a responder. Desde ese momento la URL contesta 429 y no se
+puede ejecutar ni cobrar nada. Una actualización de código dentro del plazo
+no lo alarga (`RESET_DEADLINE=1` lo reinicia).
+
+**Reactivar** es volver a ejecutar el script: la función y su URL se
+conservan, así que **la URL no cambia y la app no necesita un APK nuevo**.
+
+**Apagar antes de tiempo:**
+
+```bash
+aws lambda put-function-concurrency --function-name ai-cylinder-service --reserved-concurrent-executions 0
+```
+
+**Coste.** Lambda cobra por GB-segundo de ejecución. Cada foto cuesta unos
+3 GB × 5 s = 15 GB-s; la capa gratuita mensual (400.000 GB-s y un millón de
+peticiones) cubre unas 25.000 fotos. Sin capa gratuita serían unos US$0,0002
+por foto. Al estar apagado sólo se paga el almacenamiento de las imágenes en
+ECR (céntimos).
+
+**Arranque en frío.** Tras unos minutos sin uso, Lambda libera el entorno y la
+siguiente petición lo vuelve a arrancar: tarda más (ver _Comprobación_ en el
+informe del despliegue). La app espera hasta 30 s mientras muestra
+"Conectando con el servicio de IA…".
+
+**Límites a tener en cuenta:** la cuenta admite 10 ejecuciones simultáneas,
+lo que también acota el gasto si alguien abusa de la URL pública; cada foto
+puede ocupar hasta 6 MB (la app envía 300–750 KB).
+
+## ECS Express Mode: servicio continuo
+
 El servicio se despliega en **Amazon ECS Express Mode**: un contenedor en
 Fargate detrás de un balanceador que AWS crea y gestiona, con una URL HTTPS
 propia (`https://<servicio>.ecs.us-east-1.on.aws`). Es la opción que AWS
@@ -19,7 +87,7 @@ App móvil ──HTTPS──▶ Balanceador (ALB, certificado de AWS)
                 Supabase · tabla `cilindros`
 ```
 
-## Por qué así
+### Por qué así
 
 | Necesidad                                                     | Cómo se cubre                                                       |
 | ------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -28,14 +96,14 @@ App móvil ──HTTPS──▶ Balanceador (ALB, certificado de AWS)
 | Desplegar una versión nueva sin riesgo                        | Despliegue progresivo con vuelta atrás automática si da errores 5xx |
 | Coste acotado                                                 | Como mucho 2 contenedores, aunque alguien sature el servicio        |
 
-## Requisitos
+### Requisitos
 
 - AWS CLI configurado con un usuario con permisos de administración.
 - Docker (en este equipo, OrbStack).
 - Los ficheros que no están en git: `models/detector.onnx` y
   `models/detector.classes.json`.
 
-## Desplegar o actualizar
+### Desplegar o actualizar
 
 El mismo comando sirve para la primera vez y para cada actualización:
 
@@ -86,7 +154,7 @@ curl https://<url>/api/v1/version
 
 El campo `build_id` es la etiqueta de la imagen.
 
-## Tamaño elegido: 1 vCPU y 2 GB
+### Tamaño elegido: 1 vCPU y 2 GB
 
 Medido en el despliegue real (Fargate ARM64, us-east-1) con 8 fotos del
 dataset enviadas desde la red de desarrollo:
@@ -117,23 +185,23 @@ Si varios probadores envían fotos a la vez, esperan turno: el servicio
 procesa una cada vez y mientras tanto sigue respondiendo a `/health`. Si la
 CPU media supera el 70%, ECS arranca un segundo contenedor.
 
-## Coste aproximado
+### Coste aproximado
 
 Con el servicio encendido las 24 horas, en us-east-1:
 
-| Recurso                             | Al mes          |
-| ----------------------------------- | --------------- |
-| Fargate ARM64, 1 vCPU y 2 GB        | ~US$29          |
-| Balanceador (ALB)                   | ~US$17          |
-| Direcciones IPv4 públicas           | ~US$7 – 11      |
-| ECR, CloudWatch Logs, transferencia | ~US$1 – 2       |
-| **Total**                           | **~US$55 – 60** |
+| Recurso                                                     | Al mes     |
+| ----------------------------------------------------------- | ---------- |
+| Fargate ARM64, 1 vCPU y 2 GB                                | ~US$29     |
+| Balanceador (ALB)                                           | ~US$17     |
+| 7 direcciones IPv4 públicas (6 del balanceador, 1 por zona) | ~US$25     |
+| ECR, CloudWatch Logs, transferencia                         | ~US$1 – 2  |
+| **Total**                                                   | **~US$72** |
 
 Son estimaciones: consulte la factura real en _Billing → Cost Explorer_ a los
 pocos días de desplegar. Conviene crear un aviso de presupuesto en _Billing →
 Budgets_.
 
-## Operación
+### Operación
 
 Ver los logs en vivo (JSON, uno por petición):
 
@@ -155,7 +223,7 @@ crear, pero con **otra URL**, y habrá que actualizar la app:
 aws ecs delete-express-gateway-service --service-arn <arn>
 ```
 
-## Qué hay que saber
+### Qué hay que saber
 
 - **El servicio es público.** Cualquiera con la URL puede enviar fotos. El
   techo de 2 contenedores limita el gasto, pero no hay autenticación. Para
@@ -174,7 +242,7 @@ aws ecs delete-express-gateway-service --service-arn <arn>
   aplican las políticas RLS propuestas
   (`IdentCil-main/supabase/politicas_rls.sql`), esa lectura sigue permitida.
 
-## Conectar la app
+### Conectar la app
 
 En `IdentCil-main/src/environments/environment.prod.ts`:
 

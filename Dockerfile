@@ -101,3 +101,25 @@ ENV AI_DETECTOR_BACKEND=onnx \
     AI_SERIAL_REVIEW_CONFIDENCE=0.70 \
     AI_IGNORED_READINGS=1892847 \
     AI_CORS_ALLOW_ORIGINS=https://localhost,capacitor://localhost,http://localhost,http://localhost:8100,http://localhost:4200
+
+# ---------------------------------------------------------------------------
+# Imagen para AWS LAMBDA (serverless: sólo cuesta mientras analiza una foto).
+#
+#   docker build --target lambda --provenance=false --sbom=false -t ai-cylinder-service:lambda .
+#
+# Es la imagen `deploy` más Lambda Web Adapter, la extensión oficial de AWS
+# que traduce las invocaciones de Lambda a peticiones HTTP: la aplicación
+# FastAPI se ejecuta tal cual, sin cambiar código. Ver deploy/aws/lambda.sh.
+#
+# --provenance/--sbom desactivados: Lambda no acepta índices OCI multiplataforma.
+# ---------------------------------------------------------------------------
+FROM deploy AS lambda
+
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+
+# En Lambda sólo /tmp admite escritura. La auditoría local se pierde al
+# reciclar el entorno; lo que persiste son los logs de CloudWatch.
+ENV AWS_LWA_PORT=8000 \
+    AWS_LWA_READINESS_CHECK_PATH=/api/v1/health \
+    AI_AUDIT_DIR=/tmp/audit \
+    HOME=/tmp
